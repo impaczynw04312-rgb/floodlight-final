@@ -1,4 +1,4 @@
-// Floodlight Final — a one-night 6-a-side cup final under the lights
+// Floodlight Final — a 6-a-side cup run under the lights
 // (Node 22, standard library only). The game is this directory's game/
 // folder, plain static files a desktop browser loads offline
 // (game/index.html and its ES module, no library and no network request),
@@ -6,16 +6,18 @@
 // beside this file to /output and writes /output/dossier.json, the summary
 // the judge reads, with the vendored make.fun library.
 //
-// Harborlight (teal, you) vs Embervale (amber, AI) on a full pitch with both
-// goals in frame: WASD/arrows move, Shift sprint with stamina, hold Space
-// for a charged shot aimed with the mouse, X pass, C through-ball, Z tackle,
-// Q/Tab switch player. Teammates make runs, opponents press and mark,
-// goalkeepers track the ball and dive. Kickoffs, throw-ins, corners, goal
-// kicks, fouls and free kicks with a wall; possession/shots stats panel,
-// commentary ticker, goal confetti and scorer banner, crowd, floodlights
-// and ad boards, three difficulties, rain toggle, synthesized WebAudio
-// whistle/kicks/crowd. A match lasts two real minutes, the clock runs to
-// 90:00, and full time brings the trophy screen and a rematch button.
+// Harborlight (teal, you) play a three-tie cup — Stonebridge (red) in the
+// quarter-final, Kestrel City (violet) in the semi-final, Embervale (amber)
+// in the final — on a full pitch with both goals in frame: WASD/arrows move,
+// Shift sprint with stamina, hold Space for a charged shot aimed with the
+// mouse, X pass, C through-ball, Z tackle, Q/Tab switch player. Teammates
+// make runs, opponents press and mark, goalkeepers track the ball and dive.
+// Kickoffs, throw-ins, corners, goal kicks, fouls and free kicks with a
+// wall; a broadcast desk with tactical minimap, momentum graph, xG and
+// commentary feed; goal replay inset; three difficulties, clear/rain/snow
+// weather, 1/2/4-minute matches; a best-of-five penalty shootout decides
+// drawn ties; full time brings player ratings, man of the match, the cup
+// bracket and the trophy. Synthesized WebAudio whistle/kicks/crowd.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
