@@ -19,6 +19,15 @@
 // drawn ties; full time brings player ratings, man of the match, the cup
 // bracket and the trophy. Synthesized WebAudio whistle/kicks/crowd.
 //
+// v4: SEASON CAREER — eight-team league table/fixtures/form beside the cup,
+// season hub (G) with scout signings from a transfer budget, stadium
+// upgrades (LED ring, pyro, light show), dusk/night kickoffs; PLAYER CARDS
+// with PAC/SHO/PAS/DRI/DEF/PHY attributes that bend gameplay; TRAINING
+// GROUND (D) target drill; SET-PIECE DESIGNER routines; yellow/red cards,
+// sendings-off and injuries; post-match PRESS CONFERENCE; two-voice
+// commentary, heatmap + pass-network desk, dynamic chants/Mexican wave,
+// choreographed goal celebrations.
+//
 // v3: TACTICS — four formations (2-2-1 Balanced, 3-1-1 Low Block, 1-2-2
 // Attack, All-Out) on F that really reposition teammates, with a formation
 // diagram in the broadcast desk; MANAGER — half-time team talks (Rally /
