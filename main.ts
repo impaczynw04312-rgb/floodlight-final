@@ -19,6 +19,17 @@
 // drawn ties; full time brings player ratings, man of the match, the cup
 // bracket and the trophy. Synthesized WebAudio whistle/kicks/crowd.
 //
+// v3: TACTICS — four formations (2-2-1 Balanced, 3-1-1 Low Block, 1-2-2
+// Attack, All-Out) on F that really reposition teammates, with a formation
+// diagram in the broadcast desk; MANAGER — half-time team talks (Rally /
+// Calm / Tactical), a three-man bench, substitutions on B and per-player
+// fatigue; CUP META — Golden Boot race plus assist/clean-sheet leaders
+// across the ties and a ten-achievement cabinet with unlock toasts; VAR
+// REVIEW — every goal checked against a computed offside line with margin
+// readout; UNLOCKABLE KITS — Away Ivory, Midnight, Retro 1962 shirt
+// patterns earned by cup progress; STADIUM LIFE — card-mosaic tifo,
+// photographers with flashbulbs, dugout, confetti cannons, trophy lift.
+//
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
