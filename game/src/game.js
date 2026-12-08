@@ -9,6 +9,23 @@
 // commentary feed; full time brings player ratings, man of the match, the
 // cup bracket and the trophy.
 //
+// v4 systems: SEASON CAREER — an eight-team Floodlight League table with
+// fixtures, form and simulated results running beside the cup, a season hub
+// (G) with a scout shortlist you can sign from your transfer budget, stadium
+// upgrades (LED ring, pyro, rotating light-show beams) and dusk/night
+// kickoffs; PLAYER CARDS — PAC/SHO/PAS/DRI/DEF/PHY attributes on every
+// player that bend speed, shot power, passing and tackling, shown on a live
+// broadcast card; TRAINING GROUND (D) — a 30-second target-shooting drill
+// with cones, corner targets, streaks and a personal best; SET-PIECE
+// DESIGNER — pick near-post, far-post or short routines on your corners and
+// free kicks, with run arrows drawn on the pitch; DISCIPLINE & INJURIES —
+// yellow/red cards, sendings-off, physio-treated knocks that slow a player
+// until substituted; PRESS CONFERENCE — answer the media at full time and
+// move fan and board confidence; BROADCAST UPGRADE — a two-voice commentary
+// team (Voss + pundit Pryce), heatmap + pass-network tactical map, dynamic
+// crowd chants and a Mexican wave that react to the score, and choreographed
+// goal celebrations with pyro.
+//
 // v3 systems: TACTICS — four formations (2-2-1 Balanced, 3-1-1 Low Block,
 // 1-2-2 Attack, All-Out) that really reposition your teammates, with a
 // formation diagram in the broadcast desk; MANAGER — half-time team talks
@@ -27,7 +44,10 @@
 // Q/Tab switch player · F change formation · B make a substitution ·
 // mouse marker aims passes and shots · T stats ·
 // menu: 1/2/3 difficulty, W weather (clear/rain/snow), L match length,
-// F formation, K kit · half-time: 1/2/3 team talk ·
+// F formation, K kit, G season hub, D training drill, N dusk/night ·
+// season hub: 1/2/3 sign scout, U upgrade stadium, N kickoff time ·
+// set-piece designer: 1 near post, 2 far post, 3 short ·
+// half-time: 1/2/3 team talk · full time: 1/2/3 press conference, G hub ·
 // shootout: mouse aims the kick or the dive, click/Space commits ·
 // P pause · M mute · R restart.
 
@@ -139,6 +159,46 @@ const ACHIEVEMENTS = [
   { id: 'champions', icon: '🏆', name: 'Champions', desc: 'Lift the Floodlight trophy' },
 ];
 
+// ---------- v4: player attributes (cards) ----------
+const ATTR_KEYS = ['PAC', 'SHO', 'PAS', 'DRI', 'DEF', 'PHY'];
+const ATTR_BASE = { GK: [52, 30, 68, 44, 74, 78], DF: [66, 48, 66, 58, 80, 82], MF: [74, 66, 82, 78, 64, 70], FW: [86, 84, 70, 84, 42, 72] };
+const ATTR_STAR = { // named stars sit above the role baseline
+  'L. Marchetti': [91, 90, 74, 89, 44, 74], 'S. Adeyemi': [84, 76, 89, 86, 62, 72],
+  'T. Nakamura': [80, 70, 87, 84, 66, 66], 'M. Okafor': [58, 32, 76, 48, 88, 84],
+  'E. Salazar': [90, 88, 70, 87, 40, 76], 'V. Sokolov': [88, 86, 66, 82, 38, 80],
+  'N. Kowalski': [82, 78, 84, 80, 60, 74], 'P. Varga': [56, 30, 72, 46, 86, 82],
+};
+const SCOUT_NOTES = {
+  GK: 'Commands his box', DF: 'Reads danger early',
+  MF: 'Threads the lines', FW: 'Clinical finisher',
+};
+function attrsFor(name, role) {
+  if (ATTR_STAR[name]) return Object.fromEntries(ATTR_KEYS.map((k, i) => [k, ATTR_STAR[name][i]]));
+  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  const base = ATTR_BASE[role] || ATTR_BASE.MF;
+  return Object.fromEntries(ATTR_KEYS.map((k, i) => [k, clamp(base[i] + ((h >> (i * 2)) % 13) - 5, 28, 96)]));
+}
+const OVR_WEIGHTS = { GK: [0.05, 0.02, 0.18, 0.05, 0.42, 0.28], DF: [0.16, 0.04, 0.14, 0.08, 0.36, 0.22], MF: [0.16, 0.14, 0.3, 0.22, 0.1, 0.08], FW: [0.24, 0.3, 0.12, 0.22, 0.02, 0.1] };
+const ovrOf = (attrs, role = 'MF') => Math.round(ATTR_KEYS.reduce((sum, k, i) => sum + attrs[k] * OVR_WEIGHTS[role][i], 0));
+// ---------- v4: season career — league, scouts, stadium ----------
+const LEAGUE_SEED = [ // eight-team Floodlight League, mid-season when the cup starts
+  ['Harborlight', 'HAR', '#0e7c86', 5, 4, 1, 0, 11, 4], ['Embervale', 'EMB', '#f2a007', 5, 4, 0, 1, 12, 6],
+  ['Kestrel City', 'KES', '#6d28d9', 5, 3, 1, 1, 9, 6], ['Northgate', 'NOR', '#2563eb', 5, 2, 2, 1, 7, 6],
+  ['Stonebridge', 'STO', '#c1272d', 5, 2, 1, 2, 6, 7], ['Millbrook', 'MIL', '#16a34a', 5, 1, 2, 2, 5, 8],
+  ['Portside', 'POR', '#db2777', 5, 1, 1, 3, 4, 10], ['Ashford', 'ASH', '#78716c', 5, 0, 2, 3, 3, 10],
+];
+function freshLeague() {
+  return LEAGUE_SEED.map(([name, short, kit, p, w, d, l, gf, ga]) =>
+    ({ name, short, kit, p, w, d, l, gf, ga, pts: w * 3 + d, form: [] }));
+}
+const SCOUT_TARGETS = [
+  { num: 21, role: 'FW', name: 'R. Castellanos', cost: 30, note: 'Wonderkid striker, two-footed', attrs: { PAC: 93, SHO: 88, PAS: 68, DRI: 90, DEF: 36, PHY: 70 } },
+  { num: 6, role: 'MF', name: 'H. Lindberg', cost: 22, note: 'Deep-lying playmaker, set-piece taker', attrs: { PAC: 70, SHO: 64, PAS: 92, DRI: 80, DEF: 72, PHY: 68 } },
+  { num: 3, role: 'DF', name: 'O. Adebola', cost: 16, note: 'Towering centre-back, wins everything', attrs: { PAC: 68, SHO: 44, PAS: 62, DRI: 52, DEF: 90, PHY: 92 } },
+];
+const STADIUM_LEVELS = ['Floodlights', 'LED ring + big screen', 'Pyro + light show'];
+const CELEBRATIONS = ['KNEE-SLIDE', 'ARMS WIDE TO THE FANS', 'BACKFLIP', 'POINT TO THE BADGE', 'DANCE BY THE CORNER FLAG'];
+
 const G = {
   phase: 'menu', // menu | play | goal | setpiece | shootout | fulltime | paused
   prevPhase: 'play',
@@ -156,6 +216,11 @@ const G = {
   bench: [], subsLeft: 3, subBoard: null, halftimeDone: false, teamTalk: null,
   wasBehind: false, varCheck: null,
   cupGoals: {}, cupAssists: {}, cleanSheets: {}, achievements: [], toasts: [],
+  // v4 season career / broadcast / discipline state
+  league: freshLeague(), seasonResults: [], seasonRecorded: [], budget: 46,
+  fans: 74, board: 68, stadium: 1, kickoff: 'night', signed: [], scouted: [],
+  press: null, celebration: '', sayN: 0, heat: new Array(16 * 8).fill(0), heatT: 0,
+  passLinks: {}, drill: null, drillBest: 0, returnPhase: 'menu', setRoutine: null,
 };
 const ball = { x: P.cx, y: P.cy, vx: 0, vy: 0, owner: null, lastTouch: 0, spin: 0, receiver: null, shotBy: null, looseT: 0 };
 
@@ -203,6 +268,136 @@ function setFormation(i, quiet) {
     announce(`Formation ${f.name}, ${f.label}.`);
   }
 }
+// ---------- v4 season career helpers ----------
+const leagueSorted = () => [...G.league].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+const leaguePos = (short) => leagueSorted().findIndex((t) => t.short === short) + 1;
+function leagueApply(short, gf, ga) {
+  const t = G.league.find((x) => x.short === short);
+  if (!t) return;
+  t.p++; t.gf += gf; t.ga += ga;
+  if (gf > ga) { t.w++; t.pts += 3; t.form.push('W'); }
+  else if (gf === ga) { t.d++; t.pts += 1; t.form.push('D'); }
+  else { t.l++; t.form.push('L'); }
+  if (t.form.length > 5) t.form.shift();
+}
+function recordSeason() { // cup tie also counts in the league; other fixtures simulated
+  if (G.seasonRecorded.includes(G.stage)) return;
+  G.seasonRecorded.push(G.stage);
+  const [a, b] = G.score, won = matchWinner() === 0, drew = matchWinner() === null;
+  leagueApply('HAR', a, b); leagueApply(TEAMS[1].short, b, a);
+  G.seasonResults.unshift(`HAR ${a}–${b} ${TEAMS[1].short} (${STAGES[G.stage].toLowerCase()})`);
+  const others = G.league.filter((t) => t.short !== 'HAR' && t.short !== TEAMS[1].short);
+  for (let i = 0; i + 1 < others.length; i += 2) {
+    const ga = Math.floor(rng() * 4), gb = Math.floor(rng() * 4);
+    leagueApply(others[i].short, ga, gb); leagueApply(others[i + 1].short, gb, ga);
+    G.seasonResults.unshift(`${others[i].short} ${ga}–${gb} ${others[i + 1].short}`);
+  }
+  G.seasonResults = G.seasonResults.slice(0, 7);
+  const gate = Math.round(G.fans * 0.22) + (G.stadium - 1) * 6;
+  const prize = won ? 26 : drew ? 12 : 6;
+  G.budget += gate + prize;
+  G.fans = clamp(G.fans + (won ? 6 : drew ? 1 : -5), 5, 99);
+  G.board = clamp(G.board + (won ? 5 : drew ? 0 : -6), 5, 99);
+  G.press = { done: false, choice: null, gate, prize };
+  say(`League update: Harborlight sit ${leaguePos('HAR')}${['st', 'nd', 'rd'][leaguePos('HAR') - 1] || 'th'} — gate £${gate}k banked, budget £${G.budget}k.`);
+}
+function signScout(i) {
+  const t = SCOUT_TARGETS[i];
+  if (!t || G.scouted.includes(t.name)) return;
+  if (G.budget < t.cost) { say(`Scout report: ${t.name} costs £${t.cost}k — budget is £${G.budget}k. Win ties, fill the coffers.`); return; }
+  G.budget -= t.cost; G.scouted.push(t.name);
+  G.signed.push({ num: t.num, role: t.role, name: t.name, note: t.note, attrs: t.attrs });
+  G.bench.push({ num: t.num, role: t.role, name: t.name, note: t.note, attrs: t.attrs });
+  G.fans = clamp(G.fans + 4, 5, 99);
+  say(`TRANSFER DONE: ${t.name} signs for £${t.cost}k! ${t.note}. He joins the bench (B to bring him on).`);
+  announce(`Signed ${t.name} for ${t.cost} thousand.`);
+}
+function upgradeStadium() {
+  if (G.stadium >= 3) { say('The ground is already a cathedral of light — stadium maxed out.'); return; }
+  const cost = G.stadium === 1 ? 35 : 55;
+  if (G.budget < cost) { say(`Stadium upgrade to ${STADIUM_LEVELS[G.stadium]} costs £${cost}k — budget £${G.budget}k.`); return; }
+  G.budget -= cost; G.stadium++;
+  G.fans = clamp(G.fans + 5, 5, 99);
+  say(`STADIUM UPGRADE: ${STADIUM_LEVELS[G.stadium - 1]} installed for £${cost}k. The old place glows.`);
+  announce(`Stadium upgraded: ${STADIUM_LEVELS[G.stadium - 1]}.`);
+}
+function chantText() { // v4 dynamic crowd chant, reacts to score/clock/phase
+  if (G.phase === 'fulltime' && matchWinner() === 0 && G.stage === 2) return '🎵 CHAMPIONS! CHAMPIONS! OLE OLE OLE! 🎵';
+  if (G.phase === 'shootout') return '🎵 HAR-BOR-LIGHT! *clap clap clap* HAR-BOR-LIGHT! 🎵';
+  if (G.phase === 'goal') return G.lastScorer && G.lastScorer.team === 0 ? '🎵 OLE OLE OLE OLE! HARBORLIGHT! 🎵' : '🎵 COME ON HARBORLIGHT, COME ON! 🎵';
+  const mins = (G.matchT / MATCH_SECONDS) * 90;
+  if (G.score[0] > G.score[1] && mins > 72) return '🎵 HOLD THE LINE! HOLD THE LINE! 🎵';
+  if (G.score[0] < G.score[1]) return '🎵 ONE MORE GOAL! ONE MORE GOAL! 🎵';
+  if (G.score[0] > G.score[1]) return '🎵 WE ARE HARBORLIGHT, SUPER HARBORLIGHT! 🎵';
+  return '🎵 HAR-BOR-LIGHT! HAR-BOR-LIGHT! 🎵';
+}
+function pressAnswer(i) { // v4 post-match press conference
+  if (!G.press || G.press.done) return;
+  const won = matchWinner() === 0;
+  const lines = [
+    ['Praise the fans', () => { G.fans = clamp(G.fans + 7, 5, 99); return 'The away end roars approval — fan confidence surges.'; }],
+    ['Credit the players', () => { G.morale = 1; G.board = clamp(G.board + 3, 5, 99); return 'Dressing room delighted — morale up for the next tie.'; }],
+    [won ? 'Stay humble' : 'Own the defeat', () => { G.board = clamp(G.board + 6, 5, 99); return 'The board nods along — steady hands, clear plan.'; }],
+  ];
+  G.press.done = true; G.press.choice = lines[i][0];
+  say(`Press conference — "${lines[i][0]}." ${lines[i][1]()}`);
+  announce(`Press conference: ${lines[i][0]}. Fans ${G.fans} percent, board ${G.board} percent.`);
+}
+// ---------- v4 training ground: 30-second target drill ----------
+function startTraining() {
+  applyStage(); applyKit();
+  G.returnPhase = 'menu';
+  G.drill = { t: 30, score: 0, shots: 0, streak: 0, target: 0, resetT: 0 };
+  G.players = []; resetPositions(0);
+  placeDrillBall();
+  G.phase = 'training';
+  say('Training ground: hit the gold corner target. Streaks multiply. Esc to finish.');
+  announce('Training drill. Aim with the mouse, hold Space to shoot at the gold target.');
+}
+function placeDrillBall() {
+  const fw = teamPlayers(0)[5];
+  fw.x = 880; fw.y = P.cy + 40; fw.face = 1;
+  G.controlled = fw;
+  ball.owner = fw; ball.x = fw.x + 18; ball.y = fw.y + 12; ball.vx = ball.vy = 0; ball.shotBy = null;
+  const gk = teamPlayers(1)[0]; gk.x = P.r - 16; gk.y = P.cy;
+  teamPlayers(0).slice(0, 5).forEach((p, i) => { p.x = 300 + i * 90; p.y = P.y + 60 + (i % 2) * 330; });
+  teamPlayers(1).slice(1).forEach((p, i) => { p.x = 1050; p.y = P.y + 70 + i * 78; });
+}
+const DRILL_TARGETS = () => [
+  { x: P.r - 8, y: P.cy - GOAL_HALF + 14 }, { x: P.r - 8, y: P.cy + GOAL_HALF - 14 },
+  { x: P.r - 8, y: P.cy - 18 }, { x: P.r - 8, y: P.cy + 18 },
+];
+function updateTraining(dt) {
+  const d = G.drill;
+  if (!d) return;
+  d.t -= dt;
+  if (d.t <= 0) { exitTraining(); return; }
+  if (G.charging && ball.owner === G.controlled) G.charge = clamp(G.charge + dt * 1.5, 0, 1);
+  if (!ball.owner) {
+    const target = DRILL_TARGETS()[d.target];
+    const sp = Math.hypot(ball.vx, ball.vy);
+    if (sp > 180 && Math.hypot(ball.x - target.x, ball.y - target.y) < 30) {
+      d.streak++; const pts = 100 + d.streak * 25;
+      d.score += pts; d.target = (d.target + 1 + Math.floor(rng() * 3)) % 4;
+      say(`Top bins! +${pts} — streak x${d.streak}.`);
+      sfx.cheer(); spawnConfetti(36); placeDrillBall(); return;
+    }
+    if (ball.x > P.r + 16 || ball.x < P.x - 16 || ball.y < P.y - 10 || ball.y > P.b + 10 || sp < 40) {
+      if (ball.x > P.r + 8 && Math.abs(ball.y - P.cy) < GOAL_HALF) { d.score += 40; say('In the net, off target: +40.'); }
+      else { d.streak = 0; say('Wide of the target — streak gone. Again!'); }
+      d.target = (d.target + 1) % 4;
+      placeDrillBall(); return;
+    }
+  }
+}
+function exitTraining() {
+  const d = G.drill;
+  if (d && d.score > G.drillBest) G.drillBest = d.score;
+  if (d && d.score >= 400) { G.morale = 1; say(`Drill complete: ${d.score} pts — sharp finishing, morale up! Best ${G.drillBest}.`); }
+  else if (d) say(`Drill complete: ${d.score} pts. Best ${G.drillBest} — 400+ earns a morale boost.`);
+  G.drill = null; G.charging = false;
+  G.phase = 'menu'; resetPositions(0);
+}
 function makePlayers() {
   const prev = G.players; // keep per-player event stats across kickoff resets (ratings)
   G.players = [];
@@ -211,6 +406,7 @@ function makePlayers() {
     roster.forEach(([num0, role0, name0], i) => {
       const before = prev.find((q) => q.team === team && q.idx === i);
       const [num, role, name] = before && before.isSub ? [before.num, before.role, before.name] : [num0, role0, name0];
+      const attrs = (before && before.isSub && before.attrs) || attrsFor(name, role);
       const a = anchor(team, i);
       G.players.push({
         team, idx: i, num, role, name, x: a.x, y: a.y, vx: 0, vy: 0,
@@ -219,6 +415,8 @@ function makePlayers() {
         isSub: (prev.find((q) => q.team === team && q.idx === i) || {}).isSub || false,
         skin: SKINS[(i + team * 3) % SKINS.length], hair: HAIRS[(i * 2 + team) % HAIRS.length],
         think: rr(0, 0.4), tx: a.x, ty: a.y, dive: 0, diveDir: 0, lunge: 0, cool: 0, celebrate: 0,
+        attrs, yellow: before ? before.yellow || 0 : 0, sentOff: before ? !!before.sentOff : false,
+        injured: before ? before.injured || 0 : 0,
         ev: (prev.find((q) => q.team === team && q.idx === i) || {}).ev ||
           { goals: 0, assists: 0, shots: 0, passes: 0, tackles: 0, saves: 0, touches: 0 },
       });
@@ -233,7 +431,13 @@ function clockText() {
   const m = Math.floor(mins), s = Math.floor((mins - m) * 60);
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
-function say(line) { G.commentary.push(line); if (G.commentary.length > 14) G.commentary.shift(); }
+function say(line) {
+  // v4 broadcast duo: Mara Voss calls it, pundit Eddie Pryce chips in every third line
+  G.sayN++;
+  const who = G.sayN % 3 === 0 ? 'PRYCE' : 'VOSS';
+  G.commentary.push(`${who}: ${line}`);
+  if (G.commentary.length > 14) G.commentary.shift();
+}
 function announce(text) { statusEl.textContent = text; }
 
 // ---------- audio (all synthesized) ----------
@@ -283,7 +487,8 @@ function resetPositions(kickoffTeam) {
 function startMatch() {
   applyStage(); applyKit();
   MATCH_SECONDS = G.matchLen;
-  G.bench = BENCH.map(([num, role, name, note]) => ({ num, role, name, note }));
+  G.bench = BENCH.map(([num, role, name, note]) => ({ num, role, name, note })).concat(G.signed);
+  G.heat = new Array(16 * 8).fill(0); G.passLinks = {}; G.press = null; G.celebration = '';
   G.subsLeft = 3; G.subBoard = null; G.halftimeDone = false; G.teamTalk = null;
   G.morale = 0; G.wasBehind = false; G.formationChanges = 0; G.varCheck = null;
   rng = mulberry32(seed + (G.diff * 7919) + G.stage * 104729);
@@ -320,6 +525,7 @@ function finishMatch() {
     if (boot && ROSTER.concat(BENCH).some((r) => r[2] === boot.name)) unlock('golden-boot');
     spawnCannons();
   }
+  recordSeason(); // v4 league table, gate money, press conference queued
   spawnConfetti(won ? 190 : 60);
   const [a, b] = G.score;
   say(G.shootout ? `Harborlight ${won ? 'win' : 'lose'} the shootout ${G.shootout.score[0]}–${G.shootout.score[1]} after a ${a}–${b} draw!` :
@@ -331,6 +537,7 @@ function advanceCup() { // full-time button / Enter
   if (matchWinner() === 0 && G.stage < 2) { G.stage++; startMatch(); }
   else if (matchWinner() === 0) { // champions: new cup run (cabinet + kits stay earned)
     G.stage = 0; G.cupResults = []; G.cupGoals = {}; G.cupAssists = {}; G.cleanSheets = {};
+    G.seasonRecorded = []; G.league = freshLeague(); G.seasonResults = [];
     startMatch();
   }
   else startMatch(); // retry the tie
@@ -474,13 +681,20 @@ function goalScored(team, scorer) {
   G.bannerSub = `${scorer ? scorer.name : ''} · ${TEAMS[0].short} ${G.score[0]}–${G.score[1]} ${TEAMS[1].short} · ${minute}'`;
   ball.owner = null; ball.vx *= 0.25; ball.vy *= 0.25;
   if (scorer) scorer.celebrate = 2.6;
+  // v4 choreographed celebration: scorer's signature move, teammates pile in
+  G.celebration = scorer ? `${CELEBRATIONS[scorer.idx % CELEBRATIONS.length]} · ${scorer.name}` : '';
+  teamPlayers(team).forEach((p) => { if (p !== scorer && !p.sentOff) p.celebrate = 2.2; });
   spawnConfetti(130); if (team === 0) spawnCannons();
   sfx.cheer(); sfx.whistle(1);
   say(`GOAL! ${scorer ? scorer.name : 'A finish'} for ${TEAMS[team].name} — ${G.score[0]}–${G.score[1]} on ${minute} minutes!`);
   announce(`Goal for ${TEAMS[team].name}. Score ${G.score[0]} to ${G.score[1]}.`);
 }
 function setPiece(kind, team, x, y, note) {
-  G.phase = 'setpiece'; G.setT = 1.35;
+  G.phase = 'setpiece';
+  // v4 set-piece designer: your corners/free kicks wait for a routine pick
+  const designer = team === 0 && (kind === 'corner' || kind === 'free-kick');
+  G.setRoutine = designer ? 'pick' : null;
+  G.setT = designer ? 7 : 1.35;
   G.setpiece = { kind, team, x: clamp(x, P.x + 14, P.r - 14), y: clamp(y, P.y + 14, P.b - 14) };
   G.banner = note; G.bannerSub = ''; G.bannerT = 1.35;
   ball.x = G.setpiece.x; ball.y = G.setpiece.y; ball.vx = ball.vy = 0;
@@ -496,14 +710,28 @@ function setPiece(kind, team, x, y, note) {
     });
   }
   if (team === 0 && taker.role !== 'GK') G.controlled = taker;
-  say(note + '.');
+  say(designer ? `${note} — set-piece designer open: 1 near post, 2 far post, 3 short.` : note + '.');
+}
+function executeRoutine(i) { // v4 set-piece designer routines
+  if (G.phase !== 'setpiece' || G.setRoutine !== 'pick') return;
+  const taker = ball.owner;
+  if (!taker) return;
+  G.setRoutine = null; G.phase = 'play'; sfx.whistle(1);
+  const mates = teamPlayers(0).filter((m) => m !== taker && m.role !== 'GK' && !m.sentOff);
+  if (i === 2) { say('Short routine — Harborlight keep it and work the angle.'); doPass(taker, false); return; }
+  const tx = P.r - 74, ty = P.cy + (i === 0 ? -44 : 44) * (ball.y < P.cy ? 1 : -1);
+  const runner = mates.sort((a, b) => dist(a, { x: tx, y: ty }) - dist(b, { x: tx, y: ty }))[0];
+  say(i === 0 ? `Near-post flick-on routine — ${runner.name} attacks it!` : `Far-post overload — ${runner.name} rises at the back stick!`);
+  ball.receiver = runner;
+  G.stats.passes[0]++; taker.ev.passes++; G.lastPasser = taker; G.lastPassT = G.matchT;
+  kickBall(taker, tx, ty, 560, 'cross');
 }
 
 // ---------- v3 manager: substitutions + half-time team talk ----------
 function makeSubstitution() {
   if (G.phase !== 'play' || G.subsLeft <= 0 || !G.bench.length) return;
-  const out = teamPlayers(0).filter((p) => p.role !== 'GK' && p !== ball.owner)
-    .sort((a, b) => b.fatigue - a.fatigue)[0];
+  const out = teamPlayers(0).filter((p) => p.role !== 'GK' && (p !== ball.owner || p.injured) && !p.sentOff)
+    .sort((a, b) => (b.injured - a.injured) || (b.fatigue - a.fatigue))[0];
   if (!out) return;
   const incoming = G.bench.shift();
   G.subsLeft--;
@@ -511,7 +739,8 @@ function makeSubstitution() {
   say(`Substitution: ${incoming.name} (${incoming.note.toLowerCase()}) replaces ${out.name}. ${G.subsLeft} changes left.`);
   announce(`Substitution. ${incoming.name} on for ${out.name}.`);
   out.num = incoming.num; out.role = incoming.role; out.name = incoming.name;
-  out.isSub = true; out.fatigue = 0; out.stamina = 1;
+  out.isSub = true; out.fatigue = 0; out.stamina = 1; out.injured = 0; out.yellow = 0;
+  out.attrs = incoming.attrs || attrsFor(incoming.name, incoming.role);
   out.ev = { goals: 0, assists: 0, shots: 0, passes: 0, tackles: 0, saves: 0, touches: 0 };
   out.celebrate = 0.8;
   sfx.whistle(1);
@@ -548,7 +777,7 @@ function kickBall(p, tx, ty, speed, kind) {
   sfx.kick(clamp(speed / 700, 0.3, 1.4));
 }
 function doPass(p, through) {
-  const mates = teamPlayers(p.team).filter((m) => m !== p && m.role !== 'GK');
+  const mates = teamPlayers(p.team).filter((m) => m !== p && m.role !== 'GK' && !m.sentOff);
   let target;
   if (p.team === 0) {
     // best mate toward the mouse aim marker
@@ -562,9 +791,13 @@ function doPass(p, through) {
   const ty = through ? target.y + (target.y < P.cy ? -30 : 30) : target.y + target.vy * 0.35;
   const d = Math.hypot(tx - ball.x, ty - ball.y);
   ball.receiver = target;
+  if (p.team === 0) { // v4 pass-network tracking for the tactical map
+    const key = `${Math.min(p.idx, target.idx)}-${Math.max(p.idx, target.idx)}`;
+    G.passLinks[key] = (G.passLinks[key] || 0) + 1;
+  }
   G.stats.passes[p.team]++; p.ev.passes++;
   G.lastPasser = p; G.lastPassT = G.matchT;
-  kickBall(p, tx, ty, clamp(d * 2.1, 300, 640), through ? 'through' : 'pass');
+  kickBall(p, tx, ty, clamp(d * 2.1, 300, 640) * (0.92 + (p.attrs.PAS - 60) * 0.003), through ? 'through' : 'pass');
   if (through) say(`${p.name} slides it through for ${target.name}!`);
 }
 function doShoot(p, power) {
@@ -579,7 +812,7 @@ function doShoot(p, power) {
   G.stats.xg[p.team] += xg;
   G.mom += (p.team === 0 ? 1 : -1) * (0.25 + xg * 1.5);
   if (Math.abs(ty - P.cy) < GOAL_HALF) G.stats.onTarget[p.team]++;
-  kickBall(p, tx, ty, 520 + power * 460, 'shot');
+  kickBall(p, tx, ty, (520 + power * 460) * (0.94 + (p.attrs.SHO - 65) * 0.003), 'shot');
   say(`${p.name} lets fly${power > 0.8 ? ' — a thunderbolt' : ''}!`);
 }
 function doTackle(p) {
@@ -589,7 +822,7 @@ function doTackle(p) {
   sfx.tackle();
   if (!carrier || carrier.team === p.team) return;
   const d = dist(p, carrier);
-  const base = p.team === 0 ? 0.62 : DIFFS[G.diff].tackle;
+  const base = (p.team === 0 ? 0.62 : DIFFS[G.diff].tackle) + (p.attrs.DEF - 65) * 0.002;
   if (d < 46 && rng() < base + (46 - d) / 160) {
     ball.owner = p; ball.lastTouch = p.team; ball.receiver = null;
     G.stats.tackles[p.team]++; p.ev.tackles++;
@@ -597,12 +830,26 @@ function doTackle(p) {
     say(`${p.name} wins it cleanly for ${TEAMS[p.team].name}.`);
   } else if (d < 40 && rng() < 0.34) {
     G.stats.fouls[p.team]++; sfx.whistle(1);
-    say(`Foul by ${p.name} — free kick to ${TEAMS[carrier.team].name}.`);
+    // v4 discipline: bookings, second yellow = red, and the victim may limp
+    let cardNote = '';
+    if (p.role !== 'GK' && rng() < 0.55) {
+      p.yellow++;
+      if (p.yellow >= 2) {
+        p.sentOff = true; cardNote = ` Second yellow — ${p.name} is OFF! ${TEAMS[p.team].name} down to ${teamPlayers(p.team).filter((q) => !q.sentOff).length} men.`;
+        p.x = P.cx + (p.team === 0 ? -70 : 70); p.y = P.b + 26; p.vx = p.vy = 0;
+        if (G.controlled === p) switchControlled(true);
+      } else cardNote = ` Yellow card for ${p.name} — one more and he's off.`;
+    }
+    if (rng() < 0.3 && carrier.role !== 'GK') {
+      carrier.injured = 1;
+      cardNote += ` ${carrier.name} is limping — physio on, he needs a sub (B).`;
+    }
+    say(`Foul by ${p.name} — free kick to ${TEAMS[carrier.team].name}.${cardNote}`);
     setPiece('free-kick', carrier.team, carrier.x, carrier.y, `Free kick · ${TEAMS[carrier.team].name}`);
   }
 }
 function switchControlled(silent) {
-  const mates = teamPlayers(0).filter((p) => p.role !== 'GK');
+  const mates = teamPlayers(0).filter((p) => p.role !== 'GK' && !p.sentOff);
   const sorted = mates.sort((a, b) => dist(a, ball) - dist(b, ball));
   G.controlled = sorted[0] === G.controlled && sorted[1] ? sorted[1] : sorted[0];
   if (!silent) say(`You take control of ${G.controlled.name}.`);
@@ -658,12 +905,12 @@ function aiThink(p) {
   }
   if (ball.receiver === p) return { tx: ball.x + ball.vx * 0.22, ty: ball.y + ball.vy * 0.22, speed: 252 * diff.aiSpeed };
   if (!carrier) { // chase loose ball if closest on team
-    const mates = teamPlayers(p.team).filter((m) => m.role !== 'GK');
+    const mates = teamPlayers(p.team).filter((m) => m.role !== 'GK' && !m.sentOff);
     const closest = mates.sort((m, n) => dist(m, ball) - dist(n, ball))[0];
     if (closest === p && !(p.team === 0 && p === G.controlled)) return { tx: ball.x, ty: ball.y, speed: 250 * diff.aiSpeed };
   }
   if (oppBall) {
-    const mates = teamPlayers(p.team).filter((m) => m.role !== 'GK');
+    const mates = teamPlayers(p.team).filter((m) => m.role !== 'GK' && !m.sentOff);
     const sorted = mates.sort((m, n) => dist(m, carrier) - dist(n, carrier));
     if (sorted[0] === p) { // press
       if (dist(p, carrier) < 44 && p.cool <= 0 && rng() < diff.react) doTackle(p);
@@ -680,16 +927,19 @@ function aiThink(p) {
   return { tx: clamp(tx, P.x + 18, P.r - 18), ty: clamp(ty, P.y + 22, P.b - 22), speed: (p.team === 0 ? 205 : 222 * diff.aiSpeed) };
 }
 function updatePlayer(p, dt) {
+  if (p.sentOff) { p.vx = p.vy = 0; return; } // v4: watching from the tunnel
+  if (G.phase === 'setpiece' && G.setRoutine === 'pick' && p === ball.owner) { p.vx = p.vy = 0; return; } // designer: taker waits
   p.cool = Math.max(0, p.cool - dt);
   p.lunge = Math.max(0, p.lunge - dt);
   p.dive = Math.max(0, p.dive - dt);
   p.celebrate = Math.max(0, p.celebrate - dt);
-  const isHuman = p.team === 0 && p === G.controlled && G.phase === 'play';
+  const isHuman = p.team === 0 && p === G.controlled && (G.phase === 'play' || G.phase === 'training');
   if (isHuman) {
     const v = inputVec();
     const sprint = (keys.has('shift')) && p.stamina > 0.02 && (v.x || v.y);
     // v3 fatigue + morale bend top speed
-    const speed = (sprint ? 322 : 232) * (1 - p.fatigue * 0.24) * (1 + G.morale * 0.05);
+    const speed = (sprint ? 322 : 232) * (1 - p.fatigue * 0.24) * (1 + G.morale * 0.05)
+      * (0.93 + (p.attrs.PAC - 65) * 0.0028) * (p.injured ? 0.68 : 1); // v4 PAC + injury limp
     p.vx = v.x * speed; p.vy = v.y * speed;
     if (v.x) p.face = v.x > 0 ? 1 : -1;
     p.stamina = clamp(p.stamina + (sprint ? -dt * 0.34 : dt * 0.16), 0, 1);
@@ -701,7 +951,8 @@ function updatePlayer(p, dt) {
       p.tx = plan.tx; p.ty = plan.ty; p.planSpeed = plan.speed;
       p.think = rr(0.22, 0.5) / DIFFS[G.diff].react;
     }
-    const tired = (1 - p.fatigue * 0.22) * (p.team === 0 ? 1 + G.morale * 0.04 : 1);
+    const tired = (1 - p.fatigue * 0.22) * (p.team === 0 ? 1 + G.morale * 0.04 : 1)
+      * (0.94 + (p.attrs.PAC - 65) * 0.0022) * (p.injured ? 0.7 : 1);
     moveToward(p, p.tx, p.ty, (p.planSpeed || 200) * tired, dt);
     p.stamina = clamp(p.stamina + dt * 0.1, 0, 1);
   } else { p.vx *= 0.86; p.vy *= 0.86; }
@@ -742,7 +993,7 @@ function updateBall(dt) {
     if (headingIn && Math.abs(ball.x - gx) < 190 && Math.abs(ball.y - P.cy) < GOAL_HALF + 30 && gk.dive <= 0) {
       gk.dive = 0.55; gk.diveDir = ball.y >= gk.y ? 1 : -1;
       const reach = DIFFS[G.diff].gk * (gk.team === 0 ? 1.12 : 1);
-      if (Math.abs(ball.y - gk.y) < 74 * reach + 16 && rng() < 0.82) {
+      if (Math.abs(ball.y - gk.y) < 74 * reach + 16 && rng() < (G.phase === 'training' ? 0.22 : 0.82)) { // drill keeper goes easy
         G.stats.saves[gk.team]++; gk.ev.saves++;
         ball.vx = -ball.vx * 0.42; ball.vy = (ball.y - P.cy) * 3.4 + rr(-90, 90);
         ball.shotBy = null; ball.lastTouch = gk.team;
@@ -794,7 +1045,8 @@ function updateBall(dt) {
   // pickup
   if (ball.looseT > 0.12) {
     for (const p of G.players) {
-      if (p.role === 'GK') continue;
+      if (p.role === 'GK' || p.sentOff) continue;
+      if (G.phase === 'training' && p !== G.controlled) continue; // drill cones don't steal the ball
       const reach = ball.receiver === p ? 30 : 21;
       if (dist(p, ball) < reach && (speed < 430 || ball.receiver === p)) {
         ball.owner = p; ball.receiver = null; ball.lastTouch = p.team; p.ev.touches++;
@@ -818,11 +1070,24 @@ function update(dt) {
   if (G.subBoard) { G.subBoard.t -= dt; if (G.subBoard.t <= 0) G.subBoard = null; }
   if (G.bannerT > 0 && G.phase === 'play') G.bannerT -= dt; // tactics / second-half banners
   if (G.frozen) return;
+  if (G.phase === 'training') {
+    updateTraining(dt);
+    for (const p of G.players) updatePlayer(p, dt);
+    updateBall(dt);
+    return;
+  }
   if (G.phase === 'shootout') updateShootout(dt);
   if (G.phase === 'play') {
     G.mom *= Math.exp(-dt * 0.14);
     G.momT += dt;
     if (G.momT > 1.1) { G.momT = 0; G.momentum.push(clamp(G.mom, -2.4, 2.4)); if (G.momentum.length > 110) G.momentum.shift(); }
+    G.heatT += dt; // v4 heatmap: where the ball carrier lives
+    if (G.heatT > 0.12 && ball.owner) {
+      G.heatT = 0;
+      const hx = clamp(Math.floor((ball.owner.x - P.x) / P.w * 16), 0, 15);
+      const hy = clamp(Math.floor((ball.owner.y - P.y) / P.h * 8), 0, 7);
+      G.heat[hy * 16 + hx] = Math.min(24, G.heat[hy * 16 + hx] + 1);
+    }
     if (!ball.owner) { G.trail.push({ x: ball.x, y: ball.y }); if (G.trail.length > 110) G.trail.shift(); }
     else if (G.trail.length > 26) G.trail.splice(0, G.trail.length - 26);
     const prevT = G.matchT;
@@ -838,11 +1103,15 @@ function update(dt) {
   }
   if (G.phase === 'goal') {
     G.bannerT -= dt;
+    if (G.lastScorer) for (const p of teamPlayers(G.lastScorer.team)) { // v4 celebration pile-in
+      if (p !== G.lastScorer && !p.sentOff && p.role !== 'GK') moveToward(p, G.lastScorer.x + (p.idx - 3) * 26, G.lastScorer.y + 34, 150, dt);
+    }
     if (G.bannerT <= 0) { resetPositions(1 - (G.lastScorer ? G.lastScorer.team : 0)); G.phase = 'play'; sfx.whistle(1); say('Back to the centre circle we go.'); }
   }
   if (G.phase === 'setpiece') {
     G.setT -= dt; G.bannerT = Math.max(0, G.bannerT - dt);
     if (G.setT <= 0) {
+      if (G.setRoutine === 'pick') { executeRoutine(2); return; } // designer timed out: go short
       G.phase = 'play'; sfx.whistle(1);
       const taker = ball.owner;
       if (taker && taker.team === 1) { if (G.setpiece.kind === 'corner') doPass(taker, false); }
@@ -854,7 +1123,7 @@ function update(dt) {
   // pass target highlight for the human carrier
   G.passTarget = null;
   if (ball.owner === G.controlled && G.phase === 'play') {
-    const mates = teamPlayers(0).filter((m) => m !== G.controlled && m.role !== 'GK');
+    const mates = teamPlayers(0).filter((m) => m !== G.controlled && m.role !== 'GK' && !m.sentOff);
     G.passTarget = mates.sort((a, b) => dist(a, G.aim) - dist(b, G.aim))[0] || null;
   }
 }
@@ -870,15 +1139,19 @@ for (let i = 0; i < 900; i++) GRASS_NOISE.push({ x: P.x + crowdRng() * P.w, y: P
 function rr2(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 function drawStadium() {
   const sky = ctx.createLinearGradient(0, 0, 0, 130);
-  sky.addColorStop(0, '#0a1230'); sky.addColorStop(1, '#1b2a52');
+  if (G.kickoff === 'dusk') { sky.addColorStop(0, '#2b1a4d'); sky.addColorStop(0.6, '#7c2d52'); sky.addColorStop(1, '#e07a3f'); }
+  else { sky.addColorStop(0, '#0a1230'); sky.addColorStop(1, '#1b2a52'); }
   ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 132);
   // three seating tiers with gangways, under a roof truss with flags
   const tiers = ['#1d2745', '#232c47', '#2a3556'];
   tiers.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(0, 8 + i * 27, W, 27); });
   ctx.fillStyle = 'rgba(8,12,26,0.85)';
   for (let i = 0; i < 9; i++) ctx.fillRect(70 + i * 142, 8, 13, 82); // gangway stairs
+  const waveX = ((G.t * 210) % (W + 320)) - 160; // v4 Mexican wave sweeping the stands
   for (const c of CROWD) {
-    const jump = G.crowdJump > 0 ? Math.abs(Math.sin(G.t * 9 + c.ph)) * 5 : Math.sin(G.t * 1.6 + c.ph) * 0.8;
+    const inWave = Math.abs(c.x - waveX) < 64;
+    const jump = (G.crowdJump > 0 ? Math.abs(Math.sin(G.t * 9 + c.ph)) * 5 : Math.sin(G.t * 1.6 + c.ph) * 0.8)
+      + (inWave ? 6.5 * (1 - Math.abs(c.x - waveX) / 64) : 0);
     ctx.fillStyle = c.c;
     ctx.beginPath(); ctx.arc(c.x, c.y - jump, 2.6, 0, 6.29); ctx.fill();
     ctx.fillRect(c.x - 2.4, c.y - jump + 2.4, 4.8, 4.6);
@@ -926,7 +1199,14 @@ function drawStadium() {
   ctx.fillStyle = '#ffd166'; ctx.font = '900 15px system-ui, sans-serif';
   ctx.fillText(`FLOODLIGHT CUP · ${STAGES[G.stage]}`, P.cx, 36);
   ctx.fillStyle = '#ffffff'; ctx.font = '900 27px system-ui, sans-serif';
-  ctx.fillText(`${TEAMS[0].short} ${G.score[0]}–${G.score[1]} ${TEAMS[1].short}   ${G.phase === 'shootout' ? 'PENS' : clockText()}`, P.cx, 68);
+  ctx.fillText(`${TEAMS[0].short} ${G.score[0]}–${G.score[1]} ${TEAMS[1].short}   ${G.phase === 'shootout' ? 'PENS' : clockText()}`, P.cx, 64);
+  ctx.fillStyle = 'rgba(255,209,102,0.85)'; ctx.font = 'bold 9.5px system-ui, sans-serif';
+  ctx.fillText(`🏟 STADIUM LV${G.stadium} ${STADIUM_LEVELS[G.stadium - 1].toUpperCase()} · ${G.kickoff === 'dusk' ? '🌇 DUSK KICKOFF' : '🌙 NIGHT'} · LEAGUE ${leaguePos('HAR')}${['ST', 'ND', 'RD'][leaguePos('HAR') - 1] || 'TH'}`, P.cx, 78);
+  // v4 chant ribbon under the big screen, reacts to the match
+  ctx.fillStyle = 'rgba(8,59,76,0.94)'; rr2(438, 84, 404, 13, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,209,102,0.6)'; ctx.lineWidth = 1; rr2(438, 84, 404, 13, 6); ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.fillText(chantText(), P.cx, 94);
   // floodlight pylons + glow
   for (const fx of [58, 1222]) {
     ctx.strokeStyle = '#39466b'; ctx.lineWidth = 5;
@@ -942,6 +1222,19 @@ function drawStadium() {
     ctx.fillStyle = cone;
     ctx.beginPath(); ctx.moveTo(fx, 32); ctx.lineTo(fx < 640 ? 620 : 660, 600); ctx.lineTo(fx < 640 ? 60 : 1220, 600); ctx.closePath(); ctx.fill();
   }
+  if (G.stadium >= 3) { // v4 rotating light-show beams from both pylons
+    for (const fx of [58, 1222]) for (let i = 0; i < 3; i++) {
+      const ang = Math.sin(G.t * 0.9 + i * 2.1 + (fx > 640 ? 1.4 : 0)) * 0.55 + (fx < 640 ? 0.5 : Math.PI - 0.5);
+      const grad = ctx.createLinearGradient(fx, 24, fx + Math.cos(ang) * 560, 24 + Math.sin(ang) * 560);
+      grad.addColorStop(0, ['rgba(255,209,102,0.20)', 'rgba(142,202,230,0.18)', 'rgba(239,71,111,0.16)'][i]);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.moveTo(fx, 24);
+      ctx.lineTo(fx + Math.cos(ang - 0.045) * 620, 24 + Math.sin(ang - 0.045) * 620);
+      ctx.lineTo(fx + Math.cos(ang + 0.045) * 620, 24 + Math.sin(ang + 0.045) * 620);
+      ctx.closePath(); ctx.fill();
+    }
+  }
   drawBoards(96); drawBoards(592);
   ctx.fillStyle = '#0d1526'; ctx.fillRect(0, 628, W, H - 628);
 }
@@ -956,7 +1249,7 @@ function drawDugoutAndPhotographers() {
   ctx.fillStyle = '#f2c79b'; ctx.beginPath(); ctx.arc(dx + 22, dy + 24, 5, 0, 6.29); ctx.fill();
   ctx.fillStyle = '#1c2438'; rr2(dx + 15, dy + 28, 14, 10, 3); ctx.fill();
   G.bench.forEach((b, i) => {
-    const bx = dx + 58 + i * 62;
+    const bx = dx + 52 + i * (G.bench.length > 3 ? 54 : 62);
     ctx.fillStyle = SKINS[(i + 2) % SKINS.length]; ctx.beginPath(); ctx.arc(bx, dy + 24, 5.4, 0, 6.29); ctx.fill();
     ctx.fillStyle = TEAMS[0].kit; rr2(bx - 8, dy + 28, 16, 10, 3); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -1049,7 +1342,20 @@ function drawPitch() {
       ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 13);
     }
     ctx.stroke();
-  } else if (G.weather === 2) { // falling snow
+  }
+  if (G.stadium >= 2) { // v4 LED ring chasing around the pitch apron
+    ctx.strokeStyle = 'rgba(14,124,134,0.9)'; ctx.lineWidth = 3;
+    ctx.strokeRect(P.x - 12, P.y - 12, P.w + 24, P.h + 24);
+    for (let i = 0; i < 72; i++) {
+      const per = (i / 72 + G.t * 0.045) % 1;
+      const side = Math.floor(per * 4), f = per * 4 - side;
+      const lx = side === 0 ? P.x - 12 + f * (P.w + 24) : side === 1 ? P.r + 12 : side === 2 ? P.r + 12 - f * (P.w + 24) : P.x - 12;
+      const ly = side === 0 ? P.y - 12 : side === 1 ? P.y - 12 + f * (P.h + 24) : side === 2 ? P.b + 12 : P.b + 12 - f * (P.h + 24);
+      ctx.fillStyle = ['#ffd166', '#7fd4dc', '#ef476f'][i % 3];
+      ctx.beginPath(); ctx.arc(lx, ly, 2.6, 0, 6.29); ctx.fill();
+    }
+  }
+  if (G.weather === 2) { // falling snow
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     for (let i = 0; i < 170; i++) {
       const x = (i * 83 + G.t * 36 + Math.sin(G.t * 2 + i) * 14) % W, y = (i * 53 + G.t * 74) % 640;
@@ -1154,6 +1460,15 @@ function drawPlayer(p) {
   if (ball.owner === p) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.4; rr2(x - tw / 2, y - 46 - bob - celeb, tw, 14, 7); ctx.stroke(); }
   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
   ctx.fillText(tag, x, y - 35.5 - bob - celeb);
+  if (p.yellow > 0 && !p.sentOff) { // v4 booking marker beside the tag
+    ctx.fillStyle = '#ffd60a'; rr2(x + tw / 2 + 3, y - 46 - bob - celeb, 8, 12, 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 1; rr2(x + tw / 2 + 3, y - 46 - bob - celeb, 8, 12, 2); ctx.stroke();
+  }
+  if (p.injured) { // v4 physio cross: limping, needs a sub
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x - tw / 2 - 9, y - 39 - bob - celeb, 7, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#e63946'; ctx.fillRect(x - tw / 2 - 11.4, y - 41 - bob - celeb, 4.8, 4);
+    ctx.fillRect(x - tw / 2 - 10, y - 42.4 - bob - celeb, 2, 6.8);
+  }
   if (p.team === 0 && p.fatigue > 0.12) { // v3 fatigue pip under the name tag
     ctx.fillStyle = 'rgba(8,14,30,0.65)'; rr2(x - 13, y - 31 - bob - celeb, 26, 4, 2); ctx.fill();
     ctx.fillStyle = p.fatigue > 0.65 ? '#ef476f' : p.fatigue > 0.4 ? '#f2a007' : '#7bd88a';
@@ -1186,14 +1501,34 @@ function drawMinimap(x, y, w, h) {
   ctx.beginPath(); ctx.arc(x + w / 2, y + 16 + (h - 24) / 2, 11, 0, 6.29); ctx.stroke();
   ctx.strokeRect(x + 8, y + 16 + (h - 24) * 0.24, 22, (h - 24) * 0.52);
   ctx.strokeRect(x + w - 30, y + 16 + (h - 24) * 0.24, 22, (h - 24) * 0.52);
+  // v4 heatmap under the dots: where the ball has lived
+  const heatMax = Math.max(1, ...G.heat);
+  for (let hy = 0; hy < 8; hy++) for (let hx = 0; hx < 16; hx++) {
+    const v = G.heat[hy * 16 + hx] / heatMax;
+    if (v < 0.08) continue;
+    ctx.fillStyle = `rgba(239,71,111,${0.07 + v * 0.34})`;
+    ctx.beginPath();
+    ctx.ellipse(x + 8 + (hx + 0.5) * (w - 16) / 16, y + 16 + (hy + 0.5) * (h - 24) / 8, (w - 16) / 16 * 0.72, (h - 24) / 8 * 0.72, 0, 0, 6.29);
+    ctx.fill();
+  }
+  // v4 pass network: Harborlight links, thicker = more passes
+  for (const [key, n] of Object.entries(G.passLinks)) {
+    const [ia, ib] = key.split('-').map(Number);
+    const pa = teamPlayers(0)[ia], pb = teamPlayers(0)[ib];
+    if (!pa || !pb || pa.sentOff || pb.sentOff) continue;
+    ctx.strokeStyle = `rgba(127,212,220,${clamp(0.25 + n * 0.13, 0, 0.9)})`;
+    ctx.lineWidth = clamp(0.8 + n * 0.55, 0, 4);
+    ctx.beginPath(); ctx.moveTo(mx(pa.x), my(pa.y)); ctx.lineTo(mx(pb.x), my(pb.y)); ctx.stroke();
+  }
   for (const pl of G.players) {
+    if (pl.sentOff) continue;
     ctx.fillStyle = TEAMS[pl.team].kit;
     ctx.beginPath(); ctx.arc(mx(pl.x), my(pl.y), pl === G.controlled ? 4.4 : 3.4, 0, 6.29); ctx.fill();
     ctx.strokeStyle = pl === G.controlled ? '#ffd166' : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.3; ctx.stroke();
   }
   ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(mx(ball.x), my(ball.y), 2.6, 0, 6.29); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = 'bold 9.5px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText(`TACTICAL MAP · HAR ${FORMATIONS[G.formation].name} v ${TEAMS[1].short} ${FORMATIONS[OPP_FORMATION[G.stage]].name}`, x + 8, y + 12);
+  ctx.fillText(`HEAT + PASS NETWORK · HAR ${FORMATIONS[G.formation].name} v ${TEAMS[1].short} ${FORMATIONS[OPP_FORMATION[G.stage]].name}`, x + 8, y + 12);
 }
 function drawMomentum(x, y, w, h) {
   ctx.fillStyle = 'rgba(20,30,58,0.95)'; rr2(x, y, w, h, 7); ctx.fill();
@@ -1247,7 +1582,7 @@ function drawHUD() {
   const cp = G.controlled;
   if (cp) {
     ctx.fillStyle = '#fff'; ctx.font = 'bold 14.5px system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText(`#${cp.num} ${cp.name} · ${cp.role} · ${rating(cp).toFixed(1)}`, 18, 648);
+    ctx.fillText(`#${cp.num} ${cp.name} · ${cp.role} · OVR ${ovrOf(cp.attrs, cp.role)} · ${rating(cp).toFixed(1)}`, 18, 648);
     ctx.font = '600 10px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillText('STAMINA', 18, 664);
     ctx.fillStyle = '#26314f'; rr2(74, 656, 82, 8, 4); ctx.fill();
@@ -1289,7 +1624,7 @@ function drawHUD() {
   ctx.fillStyle = '#fff'; ctx.font = 'bold 11.5px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillText('LIVE', 815, 655);
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = 'bold 9.5px system-ui, sans-serif';
-  ctx.fillText('COMMENTARY', 862, 655);
+  ctx.fillText('VOSS 🎙 + PRYCE (PUNDIT)', 862, 655);
   ctx.font = '600 12px system-ui, sans-serif';
   G.commentary.slice(-3).forEach((line, i) => {
     ctx.fillStyle = i === 2 ? '#eef3ff' : 'rgba(238,243,255,0.55)';
@@ -1299,7 +1634,7 @@ function drawHUD() {
     ctx.fillText(text, 808, 676 + i * 16);
   });
   // aim marker + pass/shot guide
-  if ((G.phase === 'play' && ball.owner === G.controlled) || G.phase === 'shootout') {
+  if (((G.phase === 'play' || G.phase === 'training') && ball.owner === G.controlled) || G.phase === 'shootout') {
     ctx.strokeStyle = 'rgba(255,209,102,0.9)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(G.aim.x, G.aim.y, 10, 0, 6.29); ctx.stroke();
     ctx.beginPath();
@@ -1326,12 +1661,102 @@ function drawHUD() {
     ctx.font = `900 ${big ? 58 : 26}px system-ui, sans-serif`;
     ctx.fillText(G.banner, P.cx, 168 + (big ? 62 : 35));
     if (G.bannerSub) { ctx.fillStyle = '#fff'; ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillText(G.bannerSub, P.cx, 168 + 92); }
+    if (big && G.celebration) {
+      ctx.fillStyle = 'rgba(8,14,30,0.88)'; rr2(P.cx - 250, 282, 500, 24, 8); ctx.fill();
+      ctx.strokeStyle = '#ef476f'; ctx.lineWidth = 1.6; rr2(P.cx - 250, 282, 500, 24, 8); ctx.stroke();
+      ctx.fillStyle = '#ffd166'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`🎉 ${G.celebration} · PYRO · ${chantText().replaceAll('🎵', '').trim()}`, P.cx, 298);
+    }
   }
+  if (['play', 'goal', 'shootout', 'setpiece', 'training'].includes(G.phase)) drawPlayerCard();
+  if (G.phase === 'setpiece' && G.setRoutine === 'pick') drawSetPieceDesigner();
   if (G.phase === 'goal') { drawVarReview(); drawReplay(); }
   if (G.phase === 'shootout') drawShootout();
   drawToasts();
   if (G.subBoard) drawSubBoard();
   if (G.showStats && G.stats) drawStatsPanel(475, 300);
+}
+function drawPlayerCard() { // v4 live broadcast player card with attributes
+  const p = G.controlled;
+  if (!p) return;
+  const x = 18, y = 152, w = 182, h = 136;
+  const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+  grad.addColorStop(0, 'rgba(8,59,76,0.95)'); grad.addColorStop(1, 'rgba(8,14,30,0.95)');
+  ctx.fillStyle = grad; rr2(x, y, w, h, 10); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; rr2(x, y, w, h, 10); ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 21px system-ui, sans-serif';
+  ctx.fillText(String(ovrOf(p.attrs, p.role)), x + 12, y + 28);
+  ctx.font = 'bold 10px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.fillText(p.role, x + 13, y + 42);
+  ctx.fillStyle = '#fff'; ctx.font = '900 14.5px system-ui, sans-serif';
+  ctx.fillText(`#${p.num} ${p.name.toUpperCase()}`, x + 46, y + 24);
+  ctx.font = '600 10px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  const status = p.sentOff ? '🟥 SENT OFF' : p.injured ? '✚ INJURED — sub him (B)' : p.yellow ? '🟨 BOOKED' : `★ rating ${rating(p).toFixed(1)} · form ▲`;
+  ctx.fillText(`${TEAMS[p.team].short} · ${status}`, x + 46, y + 40);
+  ATTR_KEYS.forEach((k, i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const bx = x + 12 + col * 88, by = y + 58 + row * 19;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = 'bold 9.5px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(k, bx, by + 8);
+    ctx.fillStyle = '#26314f'; rr2(bx + 26, by, 38, 8, 4); ctx.fill();
+    ctx.fillStyle = p.attrs[k] >= 82 ? '#2fbf71' : p.attrs[k] >= 68 ? '#7bd88a' : p.attrs[k] >= 55 ? '#ffd166' : '#ef476f';
+    rr2(bx + 26, by, 38 * p.attrs[k] / 100, 8, 4); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '900 10.5px system-ui, sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(String(p.attrs[k]), bx + 82, by + 8);
+  });
+  ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,209,102,0.92)'; ctx.font = 'italic 600 10px system-ui, sans-serif';
+  ctx.fillText(`🔭 Scout: ${SCOUT_NOTES[p.role]}`, x + 12, y + h - 9);
+}
+function drawSetPieceDesigner() { // v4 routine picker with run arrows
+  const opts = [
+    ['1', 'NEAR POST', 'flick-on at the front stick'],
+    ['2', 'FAR POST', 'overload the back stick'],
+    ['3', 'SHORT', 'keep it, work the angle'],
+  ];
+  const nearSign = ball.y < P.cy ? -1 : 1;
+  const targets = [
+    { x: P.r - 74, y: P.cy + nearSign * 44 }, { x: P.r - 74, y: P.cy - nearSign * 44 },
+    G.passTarget || { x: ball.x + 90, y: ball.y + 60 },
+  ];
+  targets.forEach((t, i) => {
+    ctx.strokeStyle = ['#ffd166', '#7fd4dc', '#7bd88a'][i]; ctx.lineWidth = 2.6; ctx.setLineDash([7, 6]);
+    ctx.beginPath(); ctx.moveTo(ball.x, ball.y);
+    ctx.quadraticCurveTo((ball.x + t.x) / 2, Math.min(ball.y, t.y) - 56, t.x, t.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(t.x, t.y, 13 + Math.sin(G.t * 6 + i) * 2, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = ['#ffd166', '#7fd4dc', '#7bd88a'][i]; ctx.font = '900 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(opts[i][0], t.x, t.y + 4.5);
+  });
+  const x = P.cx - 330, y = 492, w = 660, h = 74;
+  ctx.fillStyle = 'rgba(8,14,30,0.95)'; rr2(x, y, w, h, 12); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.2; rr2(x, y, w, h, 12); ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(`📐 SET-PIECE DESIGNER — ${G.setpiece.kind === 'corner' ? 'CORNER' : 'FREE KICK'} · pick a routine (${Math.ceil(G.setT)}s)`, P.cx, y + 24);
+  opts.forEach(([key, name, desc], i) => {
+    const bx = x + 16 + i * 214;
+    ctx.fillStyle = ['rgba(255,209,102,0.16)', 'rgba(127,212,220,0.16)', 'rgba(123,216,138,0.16)'][i];
+    rr2(bx, y + 34, 200, 32, 8); ctx.fill();
+    ctx.strokeStyle = ['#ffd166', '#7fd4dc', '#7bd88a'][i]; ctx.lineWidth = 1.6; rr2(bx, y + 34, 200, 32, 8); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = '900 13.5px system-ui, sans-serif';
+    ctx.fillText(`${key} · ${name}`, bx + 100, y + 49);
+    ctx.font = '600 10px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillText(desc, bx + 100, y + 62);
+  });
+}
+function drawPyro() { // v4 pyro columns at both corners (stadium lv3 / goals)
+  if (G.stadium < 3 && G.phase !== 'goal') return;
+  for (const cx of [P.x - 26, P.r + 26]) {
+    for (let i = 0; i < 26; i++) {
+      const ph = (G.t * 1.7 + i * 0.37) % 1;
+      const px = cx + Math.sin(i * 7.3) * 13 * ph;
+      const py = P.b + 6 - ph * 190;
+      ctx.fillStyle = ['#ffd166', '#ef476f', '#7fd4dc', '#ffffff'][i % 4];
+      ctx.globalAlpha = 1 - ph;
+      ctx.beginPath(); ctx.arc(px, py, 2.8 - ph * 1.4, 0, 6.29); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#2c3757'; rr2(cx - 7, P.b + 2, 14, 16, 3); ctx.fill();
+  }
 }
 function drawToasts() { // v3 achievement unlock toasts, top-right under possession
   G.toasts.slice(-2).forEach((t, i) => {
@@ -1466,16 +1891,17 @@ function drawShootout() {
   ctx.fillText(`Keepers: Okafor ${teamPlayers(0)[0].ev.saves} saves · ${teamPlayers(1)[0].name.split(' ')[1]} ${teamPlayers(1)[0].ev.saves} saves`, dx + 14, dy + 70);
   const boot = cupTable(G.cupGoals)[0];
   ctx.fillText(boot ? `👟 Golden Boot: ${boot.name} (${boot.n})` : '👟 Golden Boot: wide open', dx + 14, dy + 92);
-  ctx.fillText(`Formation ${FORMATIONS[G.formation].name} · subs used ${3 - G.subsLeft}/3`, dx + 14, dy + 114);
+  ctx.fillText(`Taker card: OVR ${ovrOf(so.shooter.attrs, so.shooter.role)} · SHO ${so.shooter.attrs.SHO} · PAC ${so.shooter.attrs.PAC}`, dx + 14, dy + 114);
+  ctx.fillText(`League ${leaguePos('HAR')}${['st', 'nd', 'rd'][leaguePos('HAR') - 1] || 'th'} · budget £${G.budget}k · fans ${G.fans}%`, dx + 14, dy + 132);
   ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = 'bold 10.5px system-ui, sans-serif';
-  ctx.fillText('PRESSURE METER', dx + 14, dy + 140);
+  ctx.fillText('PRESSURE METER', dx + 14, dy + 152);
   const pressure = clamp(0.35 + so.round * 0.11 + Math.abs(so.score[0] - so.score[1]) * 0.08, 0, 1);
-  ctx.fillStyle = '#26314f'; rr2(dx + 14, dy + 148, dw - 28, 13, 6); ctx.fill();
+  ctx.fillStyle = '#26314f'; rr2(dx + 14, dy + 158, dw - 28, 12, 6); ctx.fill();
   const pg = ctx.createLinearGradient(dx + 14, 0, dx + dw - 14, 0);
   pg.addColorStop(0, '#2fbf71'); pg.addColorStop(0.6, '#ffd166'); pg.addColorStop(1, '#ef476f');
-  ctx.fillStyle = pg; rr2(dx + 14, dy + 148, (dw - 28) * pressure, 13, 6); ctx.fill();
+  ctx.fillStyle = pg; rr2(dx + 14, dy + 158, (dw - 28) * pressure, 12, 6); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText(`${Math.round(pressure * 100)}%`, dx + dw - 14, dy + 140);
+  ctx.fillText(`${Math.round(pressure * 100)}%`, dx + dw - 14, dy + 152);
   ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '600 11px system-ui, sans-serif';
   ctx.fillText('Corners beat keepers. Centre is a coin flip.', dx + 14, dy + 182);
   // goal-mouth target zones while aiming
@@ -1592,7 +2018,7 @@ function drawMenu() {
   ctx.fillStyle = '#ffd166'; ctx.font = '900 58px system-ui, sans-serif';
   ctx.fillText('FLOODLIGHT FINAL', P.cx, 190);
   ctx.fillStyle = '#eef3ff'; ctx.font = '600 18px system-ui, sans-serif';
-  ctx.fillText(`The Floodlight Cup: three ties, one trophy. Tonight — ${STAGES[G.stage].toLowerCase()}, Harborlight v ${TEAMS[1].name}. Level means penalties.`, P.cx, 218);
+  ctx.fillText(`Cup + season: three ties, one trophy, an 8-team league beside it. Tonight — ${STAGES[G.stage].toLowerCase()} v ${TEAMS[1].name}. Level means penalties.`, P.cx, 218);
   drawBracket(238, 228, 804, 74, false);
   // v3 formation selector (F) with mini diagrams + kit selector (K)
   ctx.font = 'bold 12px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center';
@@ -1651,11 +2077,20 @@ function drawMenu() {
     ctx.fillStyle = '#fff'; ctx.font = 'bold 14px system-ui, sans-serif';
     ctx.fillText(`${secs / 60} min`, x + 52, y + 25);
   });
+  for (const [bx, label, sub] of [[238, '📊 G · SEASON HUB', 'league · scouts · stadium'], [872, '🎯 D · TRAINING', `target drill · best ${G.drillBest}`]]) {
+    ctx.fillStyle = 'rgba(20,30,58,0.95)'; rr2(bx, 498, 170, 54, 12); ctx.fill();
+    ctx.strokeStyle = '#7fd4dc'; ctx.lineWidth = 2; rr2(bx, 498, 170, 54, 12); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = '900 15px system-ui, sans-serif';
+    ctx.fillText(label, bx + 85, 522);
+    ctx.font = '600 10.5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillText(sub, bx + 85, 540);
+  }
   ctx.fillStyle = '#ffd166'; rr2(P.cx - 170, 498, 340, 54, 12); ctx.fill();
   ctx.fillStyle = '#1c1c22'; ctx.font = '900 26px system-ui, sans-serif';
   ctx.fillText(`▶  KICK OFF · ${STAGES[G.stage]}`, P.cx, 534);
   ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 14px system-ui, sans-serif';
-  ctx.fillText('WASD move · Shift sprint · Space shot · X/C pass · Z tackle · Q switch · F formation · B sub · mouse aims · T stats', P.cx, 572);
+  ctx.font = '600 12.5px system-ui, sans-serif';
+  ctx.fillText('WASD move · Shift sprint · Space shot · X/C pass · Z tackle · Q switch · F formation · B sub · T stats · G season hub · D training · N dusk/night', P.cx, 572);
   drawCabinetStrip(238, 584, 804);
 }
 function drawHalftime() { // v3 manager: dressing-room team talk + fatigue report
@@ -1739,10 +2174,12 @@ function drawFullTime() {
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText(`Possession ${Math.round(s.poss[0] / poss * 100)}%–${Math.round(s.poss[1] / poss * 100)}% · Shots ${s.shots[0]}–${s.shots[1]} · xG ${s.xg[0].toFixed(2)}–${s.xg[1].toFixed(2)}`, lx, y + 316);
   ctx.fillText(`Corners ${s.corners[0]}–${s.corners[1]} · Passes ${s.passes[0]}–${s.passes[1]} · Saves ${s.saves[0]}–${s.saves[1]} · Fouls ${s.fouls[0]}–${s.fouls[1]}`, lx, y + 338);
-  ctx.fillText(`Shape ${FORMATIONS[G.formation].name} ${FORMATIONS[G.formation].label}${G.teamTalk ? ` · ${G.teamTalk} talk` : ''} · subs used ${3 - G.subsLeft}/3 · kit ${KITS[G.kit].name}`, lx, y + 360);
-  ctx.fillStyle = '#ffd166'; rr2(lx - 150, y + 378, 300, 54, 11); ctx.fill();
+  ctx.fillText(`Shape ${FORMATIONS[G.formation].name} ${FORMATIONS[G.formation].label}${G.teamTalk ? ` · ${G.teamTalk} talk` : ''} · subs ${3 - G.subsLeft}/3 · kit ${KITS[G.kit].name}`, lx, y + 360);
+  ctx.fillStyle = '#7fd4dc'; ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.fillText(`League ${leaguePos('HAR')}${['st', 'nd', 'rd'][leaguePos('HAR') - 1] || 'th'} · £${G.budget}k · fans ${G.fans}% · board ${G.board}% · 🏟 LV${G.stadium} (G)`, lx, y + 378);
+  ctx.fillStyle = '#ffd166'; rr2(lx - 150, y + 386, 300, 42, 11); ctx.fill();
   ctx.fillStyle = '#1c1c22'; ctx.font = '900 20px system-ui, sans-serif';
-  ctx.fillText(won && G.stage < 2 ? `▶  ${STAGES[G.stage + 1]}` : won ? '↻  NEW CUP RUN' : '↻  RETRY THE TIE', lx, y + 413);
+  ctx.fillText(won && G.stage < 2 ? `▶  ${STAGES[G.stage + 1]}` : won ? '↻  NEW CUP RUN' : '↻  RETRY THE TIE', lx, y + 416);
   // middle column: player ratings + man of the match
   const rx = x + 420, rw = 292;
   ctx.fillStyle = '#ffd166'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'left';
@@ -1780,6 +2217,128 @@ function drawFullTime() {
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
   const nextKit = KITS.findIndex((k, i) => !kitUnlocked(i));
   ctx.fillText(nextKit > 0 ? `🔒 Next kit: ${KITS[nextKit].name} — ${KITS[nextKit].unlock}` : '👕 All kits unlocked — wear them proud', gx, y + 418);
+  // v4 press-conference strip across the foot of the panel
+  const py = y + h - 34;
+  ctx.fillStyle = 'rgba(20,30,58,0.96)'; rr2(x + 14, py, w - 28, 26, 8); ctx.fill();
+  ctx.strokeStyle = '#ef476f'; ctx.lineWidth = 1.6; rr2(x + 14, py, w - 28, 26, 8); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.fillStyle = '#ef476f';
+  ctx.fillText('🎙 PRESS:', x + 26, py + 17);
+  ctx.fillStyle = '#fff'; ctx.font = '600 12px system-ui, sans-serif';
+  if (G.press && G.press.done) {
+    ctx.fillText(`"${G.press.choice}" — fans ${G.fans}% · board ${G.board}% · gate £${G.press.gate}k + prize £${G.press.prize}k banked · G = season hub (league, scouts, stadium)`, x + 104, py + 17);
+  } else {
+    ctx.fillText(`Answer the media:  1 Praise the fans (+fans)   ·   2 Credit the players (+morale)   ·   3 ${won ? 'Stay humble' : 'Own the defeat'} (+board)`, x + 104, py + 17);
+  }
+}
+function drawSeason() { // v4 season hub: league table, scouts, stadium, finances
+  ctx.fillStyle = 'rgba(6,10,24,0.62)'; ctx.fillRect(0, 126, W, 502);
+  const x = 118, y = 138, w = 1044, h = 462;
+  ctx.fillStyle = 'rgba(8,14,30,0.96)'; rr2(x, y, w, h, 16); ctx.fill();
+  ctx.strokeStyle = '#7fd4dc'; ctx.lineWidth = 2.6; rr2(x, y, w, h, 16); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 32px system-ui, sans-serif';
+  ctx.fillText('📊 SEASON HUB — FLOODLIGHT LEAGUE', P.cx, y + 44);
+  ctx.font = '600 13px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillText(`Budget £${G.budget}k · Fans ${G.fans}% · Board ${G.board}% · Stadium LV${G.stadium} ${STADIUM_LEVELS[G.stadium - 1]} · ${G.kickoff === 'dusk' ? '🌇 dusk' : '🌙 night'} kickoffs (N)`, P.cx, y + 68);
+  // left: league table
+  const tx = x + 32, tw = 500;
+  ctx.fillStyle = '#7fd4dc'; ctx.font = 'bold 14px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('LEAGUE TABLE', tx, y + 98);
+  ctx.font = 'bold 10.5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  const cols = [['#', 0], ['TEAM', 30], ['P', 252], ['W', 282], ['D', 312], ['L', 342], ['GD', 378], ['PTS', 420], ['FORM', 458]];
+  cols.forEach(([label, off]) => ctx.fillText(label, tx + off, y + 116));
+  leagueSorted().forEach((t, i) => {
+    const ry = y + 126 + i * 36;
+    const mine = t.short === 'HAR';
+    ctx.fillStyle = mine ? 'rgba(14,124,134,0.85)' : i < 2 ? 'rgba(255,209,102,0.13)' : 'rgba(20,30,58,0.7)';
+    rr2(tx - 6, ry, tw, 31, 7); ctx.fill();
+    if (mine) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.6; rr2(tx - 6, ry, tw, 31, 7); ctx.stroke(); }
+    ctx.fillStyle = t.kit; ctx.fillRect(tx + 22, ry + 8, 14, 14);
+    ctx.fillStyle = '#fff'; ctx.font = mine ? '900 13.5px system-ui, sans-serif' : '600 13px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(String(i + 1), tx, ry + 21);
+    ctx.fillText(t.name, tx + 44, ry + 21);
+    ctx.font = '600 12.5px system-ui, sans-serif';
+    ctx.fillText(String(t.p), tx + 252, ry + 21);
+    ctx.fillText(String(t.w), tx + 282, ry + 21);
+    ctx.fillText(String(t.d), tx + 312, ry + 21);
+    ctx.fillText(String(t.l), tx + 342, ry + 21);
+    ctx.fillText(`${t.gf - t.ga >= 0 ? '+' : ''}${t.gf - t.ga}`, tx + 378, ry + 21);
+    ctx.fillStyle = '#ffd166'; ctx.font = '900 14px system-ui, sans-serif';
+    ctx.fillText(String(t.pts), tx + 420, ry + 21);
+    (t.form.length ? t.form : ['–']).forEach((f, fi) => {
+      ctx.fillStyle = f === 'W' ? '#2fbf71' : f === 'D' ? '#f2a007' : f === 'L' ? '#ef476f' : 'rgba(255,255,255,0.3)';
+      ctx.beginPath(); ctx.arc(tx + 462 + fi * 17, ry + 15, 7.5, 0, 6.29); ctx.fill();
+      ctx.fillStyle = '#08101e'; ctx.font = '900 9px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(f, tx + 462 + fi * 17, ry + 18.5);
+      ctx.textAlign = 'left';
+    });
+  });
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '600 11.5px system-ui, sans-serif';
+  ctx.fillText(G.seasonResults.length ? `Latest: ${G.seasonResults.slice(0, 3).join(' · ')}` : 'Cup ties count in the league — win and climb.', tx, y + 126 + 8 * 36 + 22);
+  // right: scout shortlist + stadium
+  const rx = x + 566, rw = w - 566 - 32;
+  ctx.fillStyle = '#7fd4dc'; ctx.font = 'bold 14px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('🔭 SCOUT SHORTLIST — 1/2/3 TO SIGN', rx, y + 98);
+  SCOUT_TARGETS.forEach((t, i) => {
+    const ry = y + 108 + i * 74, signed = G.scouted.includes(t.name);
+    ctx.fillStyle = signed ? 'rgba(47,191,113,0.18)' : 'rgba(20,30,58,0.85)';
+    rr2(rx, ry, rw, 66, 10); ctx.fill();
+    ctx.strokeStyle = signed ? '#2fbf71' : 'rgba(127,212,220,0.55)'; ctx.lineWidth = 1.6; rr2(rx, ry, rw, 66, 10); ctx.stroke();
+    ctx.fillStyle = '#ffd166'; ctx.font = '900 19px system-ui, sans-serif';
+    ctx.fillText(String(ovrOf(t.attrs, t.role)), rx + 14, ry + 30);
+    ctx.font = 'bold 9.5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillText(t.role, rx + 15, ry + 44);
+    ctx.fillStyle = '#fff'; ctx.font = '900 14.5px system-ui, sans-serif';
+    ctx.fillText(`${i + 1} · #${t.num} ${t.name}`, rx + 52, ry + 24);
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillText(t.note, rx + 52, ry + 41);
+    ctx.fillText(ATTR_KEYS.map((k) => `${k} ${t.attrs[k]}`).join(' · '), rx + 52, ry + 57);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = signed ? '#2fbf71' : G.budget >= t.cost ? '#ffd166' : '#ef476f';
+    ctx.font = '900 15px system-ui, sans-serif';
+    ctx.fillText(signed ? '✓ SIGNED' : `£${t.cost}k`, rx + rw - 14, ry + 30);
+    ctx.textAlign = 'left';
+  });
+  const uy = y + 108 + 3 * 74 + 8;
+  ctx.fillStyle = 'rgba(20,30,58,0.85)'; rr2(rx, uy, rw, 62, 10); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.6; rr2(rx, uy, rw, 62, 10); ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 14.5px system-ui, sans-serif';
+  ctx.fillText(`🏟 STADIUM LV${G.stadium} — ${STADIUM_LEVELS[G.stadium - 1]}`, rx + 14, uy + 24);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 11.5px system-ui, sans-serif';
+  ctx.fillText(G.stadium >= 3 ? 'Maxed out: LED ring, pyro and the light show are live.'
+    : `U · Upgrade to ${STADIUM_LEVELS[G.stadium]} for £${G.stadium === 1 ? 35 : 55}k — bigger gates, happier fans.`, rx + 14, uy + 44);
+  ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = '600 12.5px system-ui, sans-serif';
+  ctx.fillText('1/2/3 sign scout · U upgrade stadium · N dusk/night · D training drill · Esc / G back', P.cx, y + h - 18);
+}
+function drawTraining() { // v4 training ground overlay: targets, cones, drill HUD
+  const d = G.drill;
+  if (!d) return;
+  // cones slalom
+  for (let i = 0; i < 7; i++) {
+    const cx = 420 + i * 62, cy = P.cy + (i % 2 ? 86 : -86);
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath(); ctx.moveTo(cx, cy - 22); ctx.lineTo(cx - 13, cy + 12); ctx.lineTo(cx + 13, cy + 12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(cx - 8, cy - 5, 16, 5);
+  }
+  // corner targets in the goal mouth, gold one is live
+  DRILL_TARGETS().forEach((t, i) => {
+    const live = i === d.target;
+    ctx.strokeStyle = live ? '#ffd166' : 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = live ? 3.4 : 1.8;
+    ctx.beginPath(); ctx.arc(t.x - 12, t.y, live ? 21 + Math.sin(G.t * 7) * 3 : 17, 0, 6.29); ctx.stroke();
+    ctx.beginPath(); ctx.arc(t.x - 12, t.y, 7, 0, 6.29); ctx.stroke();
+    if (live) { ctx.fillStyle = '#ffd166'; ctx.font = '900 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('TARGET', t.x - 12, t.y - 30); }
+  });
+  const x = P.cx - 330, y = 148, w = 660, h = 76;
+  ctx.fillStyle = 'rgba(8,14,30,0.95)'; rr2(x, y, w, h, 12); ctx.fill();
+  ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.4; rr2(x, y, w, h, 12); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 24px system-ui, sans-serif';
+  ctx.fillText(`🎯 TRAINING GROUND — ${d.score} PTS`, P.cx, y + 32);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.fillText(`⏱ ${Math.max(0, Math.ceil(d.t))}s · streak x${d.streak} · best ${Math.max(G.drillBest, d.score)} · 400+ = morale boost`, P.cx, y + 54);
+  ctx.font = '600 11.5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.fillText('WASD move · mouse aims · hold Space, release to shoot the gold target · Esc finish', P.cx, y + 70);
 }
 function render() {
   ctx.save();
@@ -1804,8 +2363,11 @@ function render() {
       ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(cx + (cx < P.cx ? 9 : -9), P.b - 18, 4, 0, 6.29); ctx.fill();
     }
   }
+  if (G.phase === 'goal' || G.phase === 'fulltime') drawPyro();
   drawHUD();
   if (G.phase === 'menu') drawMenu();
+  if (G.phase === 'season') drawSeason();
+  if (G.phase === 'training') drawTraining();
   if (G.phase === 'halftime') drawHalftime();
   if (G.phase === 'fulltime') drawFullTime();
   if (G.phase === 'paused') {
@@ -1845,7 +2407,28 @@ canvas.addEventListener('pointerdown', (e) => {
       const x = 718 + i * 112;
       if (m.x > x && m.x < x + 104 && m.y > 452 && m.y < 490) G.matchLen = secs;
     });
+    if (m.x > 238 && m.x < 408 && m.y > 498 && m.y < 552) { G.returnPhase = 'menu'; G.phase = 'season'; }
+    if (m.x > 872 && m.x < 1042 && m.y > 498 && m.y < 552) startTraining();
     if (m.x > P.cx - 170 && m.x < P.cx + 170 && m.y > 498 && m.y < 552) startMatch();
+    return;
+  }
+  if (G.phase === 'season') {
+    SCOUT_TARGETS.forEach((t, i) => {
+      const ry = 138 + 108 + i * 74;
+      if (m.x > 684 && m.x < 1130 && m.y > ry && m.y < ry + 66) signScout(i);
+    });
+    if (m.x > 684 && m.x < 1130 && m.y > 476 && m.y < 538) upgradeStadium();
+    return;
+  }
+  if (G.phase === 'training') {
+    if (ball.owner === G.controlled) { G.charging = true; G.charge = 0; }
+    return;
+  }
+  if (G.phase === 'setpiece' && G.setRoutine === 'pick') {
+    for (let i = 0; i < 3; i++) {
+      const bx = P.cx - 330 + 16 + i * 214;
+      if (m.x > bx && m.x < bx + 200 && m.y > 526 && m.y < 558) executeRoutine(i);
+    }
     return;
   }
   if (G.phase === 'halftime') {
@@ -1856,14 +2439,18 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (G.phase === 'fulltime') {
-    if (m.x > 164 && m.x < 464 && m.y > 516 && m.y < 570) advanceCup();
+    if (m.y > 566 && m.y < 592 && G.press && !G.press.done) { // press strip thirds
+      pressAnswer(clamp(Math.floor((m.x - 132) / 338), 0, 2));
+      return;
+    }
+    if (m.x > 164 && m.x < 464 && m.y > 516 && m.y < 566) advanceCup();
     return;
   }
   if (G.phase === 'shootout') { takeKick(); return; }
   if (G.phase === 'play' && ball.owner === G.controlled) { G.charging = true; G.charge = 0; }
 });
 window.addEventListener('pointerup', () => {
-  if (G.charging && G.phase === 'play' && ball.owner === G.controlled) doShoot(G.controlled, Math.max(0.25, G.charge));
+  if (G.charging && (G.phase === 'play' || G.phase === 'training') && ball.owner === G.controlled) doShoot(G.controlled, Math.max(0.25, G.charge));
   G.charging = false; G.charge = 0;
 });
 window.addEventListener('keydown', (e) => {
@@ -1879,6 +2466,9 @@ window.addEventListener('keydown', (e) => {
     if (k === 'w') G.weather = (G.weather + 1) % 3;
     if (k === 'l') G.matchLen = G.matchLen === 60 ? 120 : G.matchLen === 120 ? 240 : 60;
     if (k === 'f') setFormation(G.formation + 1, true);
+    if (k === 'g') { G.returnPhase = 'menu'; G.phase = 'season'; }
+    if (k === 'd') startTraining();
+    if (k === 'n') { G.kickoff = G.kickoff === 'night' ? 'dusk' : 'night'; say(`Kickoff time: ${G.kickoff}.`); }
     if (k === 'k') { // cycle through unlocked kits only
       for (let step = 1; step <= KITS.length; step++) {
         const next = (G.kit + step) % KITS.length;
@@ -1891,7 +2481,28 @@ window.addEventListener('keydown', (e) => {
     if (k === '1' || k === '2' || k === '3') chooseTalk(Number(k) - 1);
     return;
   }
-  if (G.phase === 'fulltime' && (k === 'enter' || k === 'r')) { advanceCup(); return; }
+  if (G.phase === 'season') {
+    if (k === 'escape' || k === 'enter' || k === 'g') G.phase = G.returnPhase;
+    if (k === '1' || k === '2' || k === '3') signScout(Number(k) - 1);
+    if (k === 'u') upgradeStadium();
+    if (k === 'n') G.kickoff = G.kickoff === 'night' ? 'dusk' : 'night';
+    if (k === 'd') startTraining();
+    return;
+  }
+  if (G.phase === 'training') {
+    if (k === 'escape' || k === 'enter') { exitTraining(); return; }
+    if (k === ' ' && ball.owner === G.controlled) { G.charging = true; G.charge = 0; }
+    return;
+  }
+  if (G.phase === 'setpiece' && G.setRoutine === 'pick' && (k === '1' || k === '2' || k === '3')) {
+    executeRoutine(Number(k) - 1); return;
+  }
+  if (G.phase === 'fulltime') {
+    if (k === '1' || k === '2' || k === '3') pressAnswer(Number(k) - 1);
+    if (k === 'g') { G.returnPhase = 'fulltime'; G.phase = 'season'; }
+    if (k === 'enter' || k === 'r') advanceCup();
+    return;
+  }
   if (G.phase === 'shootout' && k === ' ') { takeKick(); return; }
   if (k === 'p') { if (G.phase === 'paused') G.phase = G.prevPhase; else if (G.phase === 'play') { G.prevPhase = 'play'; G.phase = 'paused'; } return; }
   if (k === 'm') { G.muted = !G.muted; if (crowdGain) crowdGain.gain.value = G.muted ? 0 : 0.05; return; }
@@ -1911,7 +2522,7 @@ window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
   keys.delete(k === ' ' ? 'space' : k);
   if (k === ' ' && G.charging) {
-    if (G.phase === 'play' && ball.owner === G.controlled) doShoot(G.controlled, Math.max(0.25, G.charge));
+    if ((G.phase === 'play' || G.phase === 'training') && ball.owner === G.controlled) doShoot(G.controlled, Math.max(0.25, G.charge));
     G.charging = false; G.charge = 0;
   }
 });
@@ -1958,6 +2569,21 @@ function stageShot(name) {
   const subIn = teamPlayers(0)[3]; // F. Osei came on and scored in the semi
   subIn.num = 12; subIn.name = 'F. Osei'; subIn.isSub = true; subIn.fatigue = 0.22;
   const scorers3 = [{ team: 0, name: 'L. Marchetti', minute: 23 }, { team: 1, name: 'E. Salazar', minute: 51 }, { team: 0, name: 'S. Adeyemi', minute: 67 }];
+  // v4 staged season: top of the league, upgraded ground, heat + pass network
+  G.stadium = 3; G.kickoff = 'night'; G.budget = 58; G.fans = 91; G.board = 84; G.drillBest = 650;
+  G.league = freshLeague();
+  const staged = { HAR: [7, 6, 1, 0, 17, 6], EMB: [7, 5, 1, 1, 15, 8], KES: [7, 4, 1, 2, 11, 9], NOR: [7, 3, 2, 2, 9, 9], STO: [7, 2, 2, 3, 8, 11], MIL: [7, 2, 1, 4, 7, 12], POR: [7, 1, 2, 4, 6, 14], ASH: [7, 0, 2, 5, 4, 15] };
+  G.league.forEach((t) => { const [pp, ww, dd, ll, gf, ga] = staged[t.short]; Object.assign(t, { p: pp, w: ww, d: dd, l: ll, gf, ga, pts: ww * 3 + dd, form: t.short === 'HAR' ? ['W', 'W', 'D', 'W', 'W'] : ['W', 'L', 'D', 'W', 'L'] }); });
+  G.seasonResults = ['HAR 2–0 STO (quarter-final)', 'HAR 1–1 KES (semi-final)', 'EMB 3–1 NOR'];
+  G.heat = Array.from({ length: 16 * 8 }, (_, i) => {
+    const hx = i % 16, hy = Math.floor(i / 16);
+    return Math.max(0, Math.round(20 * Math.exp(-(((hx - 11) ** 2) / 14 + ((hy - 3.5) ** 2) / 5)) + 9 * Math.exp(-(((hx - 5) ** 2) / 10 + ((hy - 4) ** 2) / 6))));
+  });
+  G.passLinks = { '3-4': 7, '4-5': 6, '3-5': 4, '1-3': 5, '2-4': 4, '0-1': 3, '1-2': 3, '2-3': 2 };
+  teamPlayers(1)[3].yellow = 1; // Petrides booked
+  teamPlayers(0)[2].injured = 1; // Duarte limping, physio cross showing
+  G.scouted = ['R. Castellanos'];
+  G.signed = [{ num: 21, role: 'FW', name: 'R. Castellanos', note: 'Wonderkid striker', attrs: SCOUT_TARGETS[0].attrs }];
   if (name === 'cover') {
     G.phase = 'play'; G.score = [2, 1]; G.scorers = scorers3;
     G.matchT = MATCH_SECONDS * (78.4 / 90);
@@ -1975,14 +2601,16 @@ function stageShot(name) {
     say('The switch to 1-2-2 Attack has Embervale pinned back!');
     say('78 minutes gone, Harborlight lead the final 2–1. Osei fresh off the bench.');
     say('Marchetti driving at the box — Golden Boot leader, one more settles it!');
+    say('Look at that pass network, Mara — Adeyemi is running this final.');
     G.tickerX = 60;
   } else if (name === 'goal') {
     G.phase = 'goal'; G.score = [3, 1];
     G.scorers = [...scorers3, { team: 0, name: 'L. Marchetti', minute: 79 }];
     G.matchT = MATCH_SECONDS * (79.1 / 90);
     place(0, 0, 150, 358, 1); place(0, 1, 360, 250, 1); place(0, 2, 380, 480, 1);
-    place(0, 3, 640, 280, 1); place(0, 4, 700, 450, 1);
-    const fw = place(0, 5, 1010, 300, 1); fw.celebrate = 2;
+    place(0, 3, 796, 404, 1).celebrate = 2; place(0, 4, 848, 432, 1).celebrate = 2;
+    const fw = place(0, 5, 724, 348, 1); fw.celebrate = 2;
+    G.celebration = 'KNEE-SLIDE · L. Marchetti';
     place(1, 0, 1128, 404, -1).dive = 0.4; teamPlayers(1)[0].diveDir = 1;
     place(1, 1, 980, 240, -1); place(1, 2, 1000, 478, -1);
     place(1, 3, 790, 330, -1); place(1, 4, 730, 440, -1); place(1, 5, 500, 360, -1);
@@ -2020,6 +2648,7 @@ function stageShot(name) {
     G.scorers = [...scorers3, { team: 0, name: 'L. Marchetti', minute: 79 }];
     G.matchT = MATCH_SECONDS;
     G.cupResults[2] = { opp: 'EMB', score: [3, 1], pens: null, won: true };
+    G.press = { done: true, choice: 'Praise the fans', gate: 20, prize: 26 };
     G.achievements = ACHIEVEMENTS.map((a) => a.id);
     G.cupGoals['L. Marchetti'] = 6;
     place(0, 0, 170, 330, 1); place(0, 1, 300, 470, 1); place(0, 2, 240, 250, 1);
@@ -2066,5 +2695,6 @@ window.__floodlight = {
     giveBall() { ball.owner = G.controlled; ball.x = G.controlled.x + 18; ball.y = G.controlled.y + 12; },
     teleport(x, y) { G.controlled.x = x; G.controlled.y = y; },
     startShootout, advanceCup, rating, setFormation, makeSubstitution, chooseTalk, startHalftime,
+    signScout, upgradeStadium, startTraining, exitTraining, executeRoutine, pressAnswer, leaguePos, setPiece,
   },
 };
